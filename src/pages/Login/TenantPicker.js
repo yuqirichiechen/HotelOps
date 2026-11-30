@@ -1,6 +1,6 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { KNOWN_TENANTS } from '../../config/tenant';
+import { KNOWN_TENANTS, DEFAULT_TENANT_SLUG } from '../../config/tenant';
 import AuthFrame, { PropertyMark } from './InntrioFrame';
 import Icon from './InntrioIcons';
 import { withTransition, prefersReducedMotion } from './viewTransition';
@@ -10,7 +10,11 @@ import Splash, { splashSeen, markSplashSeen } from './Splash';
 //   signed-out visitors:  Continue → /:slug/login   (step 2, the access chooser, lives there)
 //   `kind="dev"` (after dev sign-in, the /dev route): Continue → /:slug/admin, remembering the slug
 // With one property it is preselected; the search box filters by name or place.
-const TenantPicker = ({ kind }) => {
+// Sprint 29.6: a signed-out tablet that ends up here (a lost session, "Change property", the crash screen …) must not sit on this page — if nothing is pressed for 15 s it goes to
+// that property's Clock in & out keypad (`/:slug/login?mode=clockin`): the property chosen here, else the one this device used last, else the default. Any press, key or scroll starts the
+// 15 s again, so someone choosing a property is never hurried. Silent (no countdown, no hint). Never for the developer picker, and not while the welcome splash is playing.
+export const PICKER_IDLE_MS = 15000;
+const TenantPicker = ({ kind, idleMs = PICKER_IDLE_MS }) => {
   const nav = useNavigate();
   const isDevPick = kind === 'dev';
   const tenants = useMemo(() => Object.values(KNOWN_TENANTS), []);
@@ -32,6 +36,21 @@ const TenantPicker = ({ kind }) => {
     if (isDevPick) { try { localStorage.setItem('hotelops-tenant-slug', t.slug); } catch { /* ignore */ } nav(`/${t.slug}/admin`); return; }
     withTransition(() => nav(`/${t.slug}/login`), 'forward');
   };
+
+  useEffect(() => {
+    if (isDevPick || phase !== 'ready') return undefined;
+    let timer = null;
+    const toClockIn = () => {
+      let stored = null; try { stored = localStorage.getItem('hotelops-tenant-slug'); } catch { /* storage unavailable */ }
+      const t = KNOWN_TENANTS[chosen] || KNOWN_TENANTS[stored] || KNOWN_TENANTS[DEFAULT_TENANT_SLUG] || tenants[0];
+      if (t) withTransition(() => nav(`/${t.slug}/login?mode=clockin`, { replace: true }), 'forward');
+    };
+    const arm = () => { clearTimeout(timer); timer = setTimeout(toClockIn, idleMs); };
+    const events = ['pointerdown', 'keydown', 'touchstart', 'wheel'];
+    events.forEach(e => window.addEventListener(e, arm, { passive: true, capture: true }));
+    arm();
+    return () => { clearTimeout(timer); events.forEach(e => window.removeEventListener(e, arm, { capture: true })); };
+  }, [isDevPick, phase, idleMs, chosen, tenants, nav]);
 
   const picker = (
     <AuthFrame step="property">

@@ -36,7 +36,7 @@ const NOW = new Date('2026-10-19T12:00:00Z'); const good = { date: '2026-10-19',
     assert.strictEqual((await http('/api/admin/housekeeping/plan?date=2026-10-19', { token: T.admin })).body.plan, null);
     const d = new Date(); const date = d.toISOString().slice(0, 10); const plan = { ...good, date };
     const put = await http('/api/admin/housekeeping/plan', { method: 'PUT', token: T.admin, body: plan }); assert.strictEqual(put.status, 200); assert(put.body.success && put.body.updatedAt);
-    const got = await http('/api/admin/housekeeping/plan?date=' + date, { token: T.dev }); assert.deepStrictEqual(got.body.plan.assignments, sanitizePlan(plan, NOW).assignments); assert.strictEqual(got.body.plan.settings.min, 12);
+    const got = await http('/api/admin/housekeeping/plan?date=' + date, { token: T.dev }); assert.deepStrictEqual(got.body.plan.assignments, sanitizePlan(plan, d).assignments);   /* the REAL now, like the server — a pinned NOW drifts out of the sanitizer's date window as the calendar moves */ assert.strictEqual(got.body.plan.settings.min, 12);
     await http('/api/admin/housekeeping/plan', { method: 'PUT', token: T.dev, body: { ...plan, assignments: [] } }); assert.deepStrictEqual((await http('/api/admin/housekeeping/plan?date=' + date, { token: T.admin })).body.plan.assignments, []); assert.strictEqual(rows.size, 1);
   });
   await t('day strip: /plans lists the days that have a saved plan (counts of housekeepers + rooms), admin/dev only, range validated', async () => {
