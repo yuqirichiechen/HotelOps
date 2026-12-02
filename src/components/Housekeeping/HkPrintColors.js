@@ -12,7 +12,7 @@ const SAMPLE = {
   inhouse: { room: '210', task: 'Service (stay-over)', note: 'Oct 17 → Oct 21' },
 };
 
-const HkPrintColors = ({ colors, onSaved }) => {
+const HkPrintColors = ({ colors, onSaved, rowColors = false }) => {
   const [draft, setDraft] = useState(colors);
   const [msg, setMsg] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -39,9 +39,9 @@ const HkPrintColors = ({ colors, onSaved }) => {
           </div>
         ))}
       </div>
-      <table className="hk-colors-preview" aria-label="Preview">
+      <table className={`hk-colors-preview${rowColors ? '' : ' is-room-only'}`} aria-label="Preview">
         <tbody>
-          {CATS.map(c => <tr key={c} className={c === 'priority' ? 'is-priority' : undefined} style={draft[c] ? { backgroundColor: draft[c] } : undefined}><td><b>{SAMPLE[c].room}</b></td><td>{SAMPLE[c].task}</td><td>{SAMPLE[c].note}</td></tr>)}
+          {CATS.map(c => <tr key={c} className={c === 'priority' ? 'is-priority' : undefined} style={draft[c] && rowColors ? { backgroundColor: draft[c] } : undefined}><td style={draft[c] && !rowColors ? { backgroundColor: draft[c] } : undefined}><b>{SAMPLE[c].room}</b></td><td>{SAMPLE[c].task}</td><td>{SAMPLE[c].note}</td></tr>)}
         </tbody>
       </table>
       <div className="hk-colors-actions">

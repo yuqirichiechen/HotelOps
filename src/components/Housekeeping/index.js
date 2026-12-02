@@ -229,6 +229,8 @@ const Housekeeping = ({ mode = 'manager', apiBase = '/admin', simple = false }) 
   const [acc, setAcc] = useState({});                   // floor accordions the user opened / closed: { 'pool|2': true, 'userId|3': false }
   const [prefs, setPrefs] = useState({ floors: {}, priorityTypes: [] });   // Sprint 25: housekeepers' preferred floors + priority room types (saved for the whole property)
   const [slips, setSlips] = useState(false);       // dev option (Rules): print the return slips after each housekeeper's sheet
+  const [rowColors, setRowColors] = useState(false);       // dev option (Rules, 29.7): colour the whole row of the printed sheets (default OFF = only the room-number cell)
+  const [slipRooms, setSlipRooms] = useState(true);        // dev option (Rules, 29.7): pre-list the housekeeper's rooms in the return slips' Cleaned column (default ON)
   const [checkoutDates, setCheckoutDates] = useState(false);   // dev option (Rules, 28.4 / 28.6): show the stay dates on check-out rooms of the printed sheets (default OFF = dates for in-house guests only)
   const [confirmed, setConfirmed] = useState(false);   // step 1 → step 2: the plan has been confirmed, the rooms board is shown (manager / dev; the portal has no steps yet)
   const [confirmTick, setConfirmTick] = useState(0);
@@ -249,7 +251,7 @@ const Housekeeping = ({ mode = 'manager', apiBase = '/admin', simple = false }) 
     if (lv.ok && lv.data?.success) setLive(lv.data.live);
     const s = st.ok && st.data && st.data.settings;
     if (s) {
-      setColors(parseColors(s.hk_print_colors)); setSlips(s.hk_print_slips === 'true'); setCheckoutDates(s.hk_print_checkout_dates === 'true'); setNamesAllowed(s.hk_plan_by_name === 'true');
+      setColors(parseColors(s.hk_print_colors)); setSlips(s.hk_print_slips === 'true'); setCheckoutDates(s.hk_print_checkout_dates === 'true'); setRowColors(s.hk_print_row_colors === 'true'); setSlipRooms(s.hk_print_slip_rooms !== 'false'); setNamesAllowed(s.hk_plan_by_name === 'true');
       const num = (v, d) => (v != null && v !== '' && Number.isFinite(Number(v)) ? Number(v) : d);
       setAllowance({ enabled: s.forecast_allowance_enabled == null ? DEFAULT_ALLOWANCE.enabled : s.forecast_allowance_enabled !== 'false', scalePct: num(s.forecast_allowance_scale_pct, DEFAULT_ALLOWANCE.scalePct), minExtra: num(s.forecast_allowance_min_extra, DEFAULT_ALLOWANCE.minExtra) });
     }
@@ -973,7 +975,11 @@ const Housekeeping = ({ mode = 'manager', apiBase = '/admin', simple = false }) 
             hint="One extra page per housekeeper with two half-page slips (to hand back during and at the end of the shift). Each has three columns — Cleaned, Serviced, DND — with the housekeeper's own rooms already listed to tick, and blank lines for DND rooms." />}
           {dev && <HkDevSwitch settingKey="hk_print_checkout_dates" aria="Print options: stay dates (dev)" value={checkoutDates} onChange={setCheckoutDates} label="Show stay dates on check-out rooms"
             hint="Off (the default): the stay dates (check-in → check-out) print only for rooms with a STAYING (in-house) guest; check-out rooms print without dates. On: a room whose guest checks out today also shows their stay on the housekeeper's sheet." />}
-          {dev && <HkPrintColors colors={colors} onSaved={setColors} />}
+          {dev && <HkDevSwitch settingKey="hk_print_slip_rooms" aria="Print options: slip rooms (dev)" value={slipRooms} onChange={setSlipRooms} label="List the housekeeper's rooms on the return slips"
+            hint="On (the default): the Cleaned column of each return slip has the housekeeper's rooms already printed with a tick box. Off: that column has blank lines to write the rooms in. Only matters while “Print return slips” is on." />}
+          {dev && <HkDevSwitch settingKey="hk_print_row_colors" aria="Print options: row colours (dev)" value={rowColors} onChange={setRowColors} label="Colour the whole row on housekeepers' sheets"
+            hint="Off (the default): only the room NUMBER is coloured (a priority room keeps its red line on each side of the number). On: the colour runs across the whole row, as it did before." />}
+          {dev && <HkPrintColors colors={colors} onSaved={setColors} rowColors={rowColors} />}
         </HkModal>
       )}
       {logOpen && (
@@ -998,7 +1004,7 @@ const Housekeeping = ({ mode = 'manager', apiBase = '/admin', simple = false }) 
 
       {ask && <ConfirmModal {...ask} onClose={() => setAsk(null)} />}
       {menu && <CardMenu menu={menu} hks={hks} canPaste={clip.length > 0} clipCount={clip.length} onMove={moveCards} onCopy={copyCards} onPaste={(g) => { pasteTo(g); setMenu(null); }} onClose={() => setMenu(null)} />}
-      {printing && <HkSheets dateLabel={dayText(date)} master={master} sheets={sheets} settings={viewSettings} colors={colors} slips={slips} checkoutDates={checkoutDates} onDone={() => setPrinting(null)} />}
+      {printing && <HkSheets dateLabel={dayText(date)} master={master} sheets={sheets} settings={viewSettings} colors={colors} slips={slips} checkoutDates={checkoutDates} rowColors={rowColors} slipRooms={slipRooms} onDone={() => setPrinting(null)} />}
     </div>
   );
 };

@@ -63,6 +63,14 @@ const NOW = new Date('2026-10-19T12:00:00Z'); const good = { date: '2026-10-19',
     assert.strictEqual((await put(T.admin, 'false')).status, 403, 'a manager cannot change it'); assert.strictEqual((await put(T.dev, 'false')).status, 200); assert.strictEqual((await put(T.dev, 'maybe')).status, 400); assert.strictEqual((await put(T.dev, '')).status, 400);
     assert(require(ROOT + '/server/frontdesk').SETTINGS_ALLOWED.includes('hk_print_checkout_dates'), 'the front desk portal reads it too');
   });
+  await t('29.7 settings hk_print_row_colors + hk_print_slip_rooms: only DEV can write them, only "true" / "false" are accepted (nothing else is stored), managers can READ them, and the front-desk allow-list passes both on', async () => {
+    for (const key of ['hk_print_row_colors', 'hk_print_slip_rooms']) {
+      const put = (token, v) => http('/api/admin/settings', { method: 'PUT', token, body: { [key]: v } });
+      assert.strictEqual((await put(T.admin, 'true')).status, 403, key + ': a manager cannot change it'); assert.strictEqual((await put(T.staff, 'true')).status, 403); assert.strictEqual((await put(T.dev, 'true')).status, 200); assert.strictEqual((await put(T.dev, 'false')).status, 200);
+      for (const bad of ['maybe', '', '1', 'TRUE']) assert.strictEqual((await put(T.dev, bad)).status, 400, key + ' rejects ' + JSON.stringify(bad));
+      assert(require(ROOT + '/server/frontdesk').SETTINGS_ALLOWED.includes(key), key + ': the front desk portal reads it too');
+    }
+  });
   await t('24.9 TWO SHEETS: setting hk_print_slips — only DEV can write it, managers can READ it, only "true" / "false" are accepted; the front-desk allow-list passes it through', async () => {
     const put = (token, v) => http('/api/admin/settings', { method: 'PUT', token, body: { hk_print_slips: v } });
     assert.strictEqual((await put(T.admin, 'true')).status, 403, 'a manager cannot change it'); assert.strictEqual((await put(T.dev, 'true')).status, 200); assert.strictEqual((await http('/api/admin/settings', { token: T.admin })).body.settings.hk_print_slips, 'true', 'managers read it');

@@ -4139,6 +4139,11 @@ app.put('/api/admin/settings', requireAuth, requireRole('admin'), async (req, re
     // Sprint 28.4 / 28.6: dev option — also show the stay dates (check-in → check-out) on the printed sheets for rooms whose guest checks out TODAY ('true'); unset / 'false'
     // (the default since 28.6) = dates for staying (in-house) guests only. Written from the Dev view only (hk_ prefix); everyone's prints read it.
     hk_print_checkout_dates: v => v === 'true' || v === 'false',
+    // Sprint 29.7: dev option — colour the WHOLE ROW of a room on the housekeepers' printed sheets ('true'); unset / 'false' (the default) = only the room-number cell is coloured.
+    hk_print_row_colors: v => v === 'true' || v === 'false',
+    // Sprint 29.7: dev option — list the housekeeper's rooms (pre-printed, with tick boxes) in the Cleaned column of the return slips. Unset / 'true' (the default, as before) = listed;
+    // 'false' = the column has blank write-in lines instead. Only matters while hk_print_slips is on.
+    hk_print_slip_rooms: v => v === 'true' || v === 'false',
     // Sprint 25.3: dev option — may managers / the front desk plan BY NAME (staff list)? Off (default) = they only plan with "No name". Dev always can. 'true' | 'false'.
     hk_plan_by_name: v => v === 'true' || v === 'false',
     // Sprint 28.10: may admins choose which View a department uses? Dev-only switch (access_ prefix is dev-write-only), off by default; read by the Departments routes.

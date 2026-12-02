@@ -542,10 +542,16 @@
    column's right-hand line was easy to lose against the thick black column divider). Inside the cell, every priority row shows its own left AND right line. */
 .hk-colors-preview tr.is-priority td:first-child { background-image: linear-gradient(#d62828, #d62828); background-size: 4px 100%; background-repeat: no-repeat; background-position: left top; }
 .hk-colors-preview tr.is-priority td:last-child { background-image: linear-gradient(#d62828, #d62828); background-size: 4px 100%; background-repeat: no-repeat; background-position: right top; }
+/* Sprint 29.7 — the Dev colour preview in room-number-only mode: the colour and both lines sit on the first (room) cell */
+.hk-colors-preview.is-room-only tr.is-priority td:first-child { background-image: linear-gradient(#d62828, #d62828), linear-gradient(#d62828, #d62828); background-size: 4px 100%, 4px 100%; background-repeat: no-repeat, no-repeat; background-position: left top, right top; padding-left: 9px; padding-right: 9px; }
+.hk-colors-preview.is-room-only tr.is-priority td:last-child { background-image: none; }
 @media print {
   .hk-page-table tr.hk-cat-priority td:first-child, .hk-master-table td.hk-m-room.hk-cat-priority { background-image: linear-gradient(#d62828, #d62828); background-size: 4px 100%; background-repeat: no-repeat; background-position: left top; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .hk-page-table tr.hk-cat-priority td:last-child, .hk-master-table td.hk-m-status.hk-pri { background-image: linear-gradient(#d62828, #d62828); background-size: 4px 100%; background-repeat: no-repeat; background-position: right top; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .hk-master-table td.hk-m-room.hk-cat-priority { padding-left: 9px; }   /* the stripe is inside the cell: keep the room number clear of it */
+  /* Sprint 29.7 — room-number-only colouring (the default): the priority lines move from the row's outer cells onto the ROOM cell, one on each side of the number */
+  .hk-page-table.hk-room-only tr.hk-cat-priority td:first-child, .hk-page-table.hk-room-only tr.hk-cat-priority td:last-child { background-image: none; }
+  .hk-page-table.hk-room-only tr.hk-cat-priority td.hk-num { background-image: linear-gradient(#d62828, #d62828), linear-gradient(#d62828, #d62828); background-size: 4px 100%, 4px 100%; background-repeat: no-repeat, no-repeat; background-position: left top, right top; padding-left: 9px; padding-right: 9px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .hk-page-legend i.hk-leg-priority { border-left: 3px solid #d62828; border-right: 3px solid #d62828; }
 }
 .hk-rt-prio { color: var(--warn-text) !important; font-weight: 600; }   /* 28.5: why a room is priority (dev room table) */

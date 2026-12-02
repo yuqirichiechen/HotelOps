@@ -16,8 +16,9 @@ import { weightOf, KIND_LABEL, CATS, CAT_LABEL, PRINT_COLOR_DEFAULTS, catOf } fr
 const fmt = (n) => (Math.round(n * 10) / 10).toString();
 
 const DND_LINES = 8;
-const Slips = ({ sh, dateLabel }) => {
-  const cleaned = sh.rooms.filter(r => r.kind === 'clean' && !r.tbd), serviced = sh.rooms.filter(r => r.kind !== 'clean' && !r.tbd);
+const Slips = ({ sh, dateLabel, listCleaned = true }) => {
+  // Sprint 29.7 (Dev option hk_print_slip_rooms): listCleaned = false → the Cleaned column has blank write-in lines (like DND) instead of the housekeeper's rooms pre-listed
+  const cleaned = listCleaned ? sh.rooms.filter(r => r.kind === 'clean' && !r.tbd) : [], serviced = sh.rooms.filter(r => r.kind !== 'clean' && !r.tbd);
   const rows = Math.max(cleaned.length, serviced.length, DND_LINES);
   const col = (title, hint, list, blank) => (
     <div className="hk-slip-col" data-col={title.toLowerCase()}>
@@ -31,7 +32,7 @@ const Slips = ({ sh, dateLabel }) => {
         <div className="hk-slip" key={n} data-slip={n} style={{ '--hk-slip-rows': rows }}>
           <header><strong>{sh.name}</strong><span>Return slip {n} · {dateLabel}</span><span className="hk-slip-time">Time ______</span></header>
           <div className="hk-slip-cols">
-            {col('Cleaned', 'vacant dirty / check-outs', cleaned, false)}
+            {col('Cleaned', 'vacant dirty / check-outs', cleaned, !listCleaned)}
             {col('Serviced', 'stay-overs', serviced, false)}
             {col('DND', 'Do Not Disturb', [], true)}
           </div>
@@ -43,7 +44,9 @@ const Slips = ({ sh, dateLabel }) => {
 
 // `checkoutDates` (Sprint 28.4 / 28.6, Dev option hk_print_checkout_dates, default OFF): show the stay dates (check-in → check-out) on rooms whose guest checks OUT
 // today as well; off (default) = dates only for staying (in-house) guests, check-out rooms show no dates.
-const HkSheets = ({ dateLabel, master = null, sheets, settings, colors = PRINT_COLOR_DEFAULTS, slips = false, checkoutDates = false, onDone }) => {
+// `rowColors` (Sprint 29.7, Dev option hk_print_row_colors, default OFF): off = only the ROOM-NUMBER cell of a housekeeper's row is coloured (the priority red lines go on that cell);
+// on = the whole row, as before. `slipRooms` (hk_print_slip_rooms, default ON): the return slips pre-list the housekeeper's rooms in the Cleaned column; off = blank lines.
+const HkSheets = ({ dateLabel, master = null, sheets, settings, colors = PRINT_COLOR_DEFAULTS, slips = false, checkoutDates = false, rowColors = false, slipRooms = true, onDone }) => {
   usePrintSheet();
   useEffect(() => {
     const id = setTimeout(() => window.print(), 80);
@@ -55,6 +58,7 @@ const HkSheets = ({ dateLabel, master = null, sheets, settings, colors = PRINT_C
   if (master) {
     const present = CATS.filter(c => (colors[c] || c === 'priority') && master.rooms.some(r => r.cat === c));   // priority always has its red-line mark, even with no colour
     const n = (c) => master.rooms.filter(r => r.cat === c).length;
+    const toService = master.rooms.filter(r => r.kind === 'service').length;   // Sprint 29.7: stay-overs that need service that day (was: the hotel's room total)
     return createPortal(
       <div className="hk-printroot fc-print-root" aria-hidden="true">
         <section className="hk-page hk-master" data-master>
@@ -64,7 +68,7 @@ const HkSheets = ({ dateLabel, master = null, sheets, settings, colors = PRINT_C
               <div className="hk-page-card"><strong>{n('dirty')}</strong><span>Dirty vacant</span></div>
               <div className="hk-page-card"><strong>{n('departure')}</strong><span>Check-outs</span></div>
               <div className="hk-page-card"><strong>{n('priority')}</strong><span>Priority</span></div>
-              <div className="hk-page-card"><strong>{master.total}</strong><span>Rooms</span></div>
+              <div className="hk-page-card"><strong>{toService}</strong><span>Rooms to service</span></div>
             </div>
           </header>
           {present.length > 0 && (
@@ -112,15 +116,15 @@ const HkSheets = ({ dateLabel, master = null, sheets, settings, colors = PRINT_C
               <p className="hk-page-legend">{present.map(c => <span key={c}><i className={`hk-leg-${c}`} style={{ background: colors[c], backgroundColor: colors[c] }} />{CAT_LABEL[c]}</span>)}</p>
             )}
             {sh.rooms.length === 0 ? <p className="hk-page-empty">No rooms assigned.</p> : (
-              <table className="hk-page-table">
+              <table className={`hk-page-table${rowColors ? '' : ' hk-room-only'}`}>
                 <thead><tr><th style={{ width: 26 }}>✓</th><th>Room</th><th>Floor</th><th>Type</th><th>Task</th><th>Notes</th></tr></thead>
                 <tbody>
                   {sh.rooms.map(r => {
                     const cat = r.cat || catOf(r), bg = colors[cat] || '';
                     return (
-                      <tr key={r.roomNumber} className={`hk-cat-${cat}${r.priority ? ' hk-first' : ''}`} style={bg ? { backgroundColor: bg } : undefined}>
+                      <tr key={r.roomNumber} className={`hk-cat-${cat}${r.priority ? ' hk-first' : ''}`} style={bg && rowColors ? { backgroundColor: bg } : undefined}>
                         <td><span className="hk-box" /></td>
-                        <td className="hk-num">{r.tbd ? 'TBD' : r.roomNumber}</td>
+                        <td className="hk-num" style={bg && !rowColors ? { backgroundColor: bg } : undefined}>{r.tbd ? 'TBD' : r.roomNumber}</td>
                         <td>{r.floorLabel || ''}</td>
                         <td>{r.typeCode}</td>
                         <td>
@@ -138,7 +142,7 @@ const HkSheets = ({ dateLabel, master = null, sheets, settings, colors = PRINT_C
             )}
             <footer className="hk-page-foot">Start ______ &nbsp; Finish ______ &nbsp; Supervisor sign-off ____________ · printed {printed}</footer>
           </section>
-          {slips && <Slips sh={sh} dateLabel={dateLabel} />}
+          {slips && <Slips sh={sh} dateLabel={dateLabel} listCleaned={slipRooms} />}
           </React.Fragment>
         );
       })}
