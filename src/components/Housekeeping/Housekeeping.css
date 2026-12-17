@@ -204,6 +204,13 @@
   .hk-notes { width: 28%; } .hk-num { font-weight: 700; font-size: 14px; } .hk-why { color: #555; font-size: 10.5px; }
   .hk-box { display: inline-block; width: 14px; height: 14px; border: 1.5px solid #111; border-radius: 2px; }
   .hk-firsttag { font-size: 10px; }
+  /* Sprint 29.8 — marks from the reservation notes, and the two-column layout (more rooms than fit one column) */
+  .hk-flagtag { display: inline-block; border: 1.5px solid #111; border-radius: 3px; padding: 0 4px; margin-left: 6px; font-size: 9.5px; font-weight: 800; letter-spacing: .04em; line-height: 1.35; white-space: nowrap; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .hk-flag-late { background: #111; color: #fff; }
+  .hk-flag-legend span { gap: 8px; } .hk-flag-legend .hk-flagtag { margin-left: 0; }
+  .hk-twocol { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: start; }
+  .hk-twocol .hk-page-table { font-size: 11px; } .hk-twocol .hk-page-table td { padding: 5px 4px; } .hk-twocol .hk-page-table th { padding: 4px 4px; } .hk-twocol .hk-num { font-size: 13px; }
+  .hk-twocol .hk-page-table tr { break-inside: avoid; } .hk-stay { white-space: nowrap; }
   .hk-page-foot { margin-top: 14px; font-size: 10.5px; color: #444; } .hk-page-empty { font-size: 13px; }
 }
 
@@ -425,7 +432,14 @@
   .hk-master-table th.hk-m-room, .hk-master-table td.hk-m-room { width: 8%; text-align: left; } .hk-master-table td.hk-m-room { font-weight: 700; font-size: 12px; border-right: 1px solid #bbb; }
   .hk-master-table .hk-m-gap { border-right: 2px solid #111; }
   .hk-master-table td.hk-m-room { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  .hk-master-table td.hk-m-status { font-size: 10px; color: #222; }
+  .hk-master-table td.hk-m-status { font-size: 9.5px; color: #222; }
+  /* Sprint 29.8 — who has the room (HK column) and the roster under the table */
+  .hk-master-table th.hk-m-room, .hk-master-table td.hk-m-room { width: 7.5%; }
+  .hk-master-table th.hk-m-hk, .hk-master-table td.hk-m-hk { width: 8%; text-align: center; padding-left: 2px; padding-right: 2px; font-size: 9.5px; font-weight: 700; border-right: 1px solid #bbb; }
+  .hk-roster { margin-top: 14px; break-inside: avoid; } .hk-roster h2 { margin: 0 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; border-bottom: 1.5px solid #111; padding-bottom: 3px; }
+  .hk-roster table { width: 100%; border-collapse: collapse; font-size: 11px; } .hk-roster th, .hk-roster td { text-align: left; vertical-align: top; padding: 3px 6px 3px 0; border-bottom: 1px solid #ccc; }
+  .hk-roster th { white-space: nowrap; width: 1%; font-size: 12px; } .hk-roster th small { font-weight: 400; color: #444; } .hk-roster .hk-roster-n { white-space: nowrap; width: 1%; color: #444; }
+  .hk-roster p { margin: 4px 0 0; font-size: 9.5px; color: #555; }
 }
 
 /* Sprint 24.11 — return slips: a page of two half-page slips (Cleaned | Serviced | DND) per housekeeper */
@@ -543,6 +557,8 @@
 .hk-colors-preview tr.is-priority td:first-child { background-image: linear-gradient(#d62828, #d62828); background-size: 4px 100%; background-repeat: no-repeat; background-position: left top; }
 .hk-colors-preview tr.is-priority td:last-child { background-image: linear-gradient(#d62828, #d62828); background-size: 4px 100%; background-repeat: no-repeat; background-position: right top; }
 /* Sprint 29.7 — the Dev colour preview in room-number-only mode: the colour and both lines sit on the first (room) cell */
+.hk-rc-flag { font-style: normal; font-size: 8.5px; font-weight: 800; letter-spacing: .03em; line-height: 1; padding: 2px 4px; border-radius: 3px; border: 1px solid currentColor; margin-left: 3px; white-space: nowrap; }   /* Sprint 29.8: note marks on a room card */
+.hk-rc-flag-late { background: var(--text-primary, #111); color: var(--bg-surface, #fff); border-color: transparent; }
 .hk-colors-preview.is-room-only tr.is-priority td:first-child { background-image: linear-gradient(#d62828, #d62828), linear-gradient(#d62828, #d62828); background-size: 4px 100%, 4px 100%; background-repeat: no-repeat, no-repeat; background-position: left top, right top; padding-left: 9px; padding-right: 9px; }
 .hk-colors-preview.is-room-only tr.is-priority td:last-child { background-image: none; }
 @media print {

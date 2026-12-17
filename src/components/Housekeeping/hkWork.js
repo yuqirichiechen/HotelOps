@@ -51,6 +51,37 @@ export const catOf = (it) => (it.ip ? 'progress' : it.priority && it.kind === 'c
 
 const floorRank = (f) => (f === 'G' ? -1 : parseInt(f, 10) || 99);
 const byRoom = (a, b) => floorRank(a.floorId) - floorRank(b.floorId) || String(a.roomNumber).localeCompare(String(b.roomNumber), undefined, { numeric: true });
+// Sprint 29.8 — the order ON THE PRINTED SHEETS: marked CLEAN FIRST rooms (priority) on top, everything else in plain ROOM-NUMBER order (G rooms first, then 101, 102 … 435). Not by floor id:
+// a floor value that is missing / "0" / not a number sorted a room to the END of the sheet, and the invisible "first" (forecast hint) / "pre-assigned" tie-breakers lifted unmarked rooms
+// to the top — both read as "rooms out of numerical order". (The screen cards still group by floor.)
+const roomKey = (n) => { const m = /^\s*([A-Za-z]*)\s*0*(\d+)/.exec(String(n)); return m ? { p: m[1].toUpperCase(), n: parseInt(m[2], 10) } : null; };
+export const compareRoomNumbers = (a, b) => {
+  const x = roomKey(a), y = roomKey(b);
+  if (!x || !y) return x ? -1 : y ? 1 : String(a).localeCompare(String(b), undefined, { numeric: true });
+  if (!!x.p !== !!y.p) return x.p ? -1 : 1;                          // letter rooms (G32, G35) before the plain numbers
+  return x.p.localeCompare(y.p) || x.n - y.n || String(a).localeCompare(String(b), undefined, { numeric: true });
+};
+/** @param {{roomNumber: string, priority?: boolean, tbd?: boolean}} a */
+export const bySheetOrder = (a, b) => ((b.priority ? 1 : 0) - (a.priority ? 1 : 0)) || ((a.tbd ? 1 : 0) - (b.tbd ? 1 : 0)) || compareRoomNumbers(a.roomNumber, b.roomNumber);
+/** a housekeeper's rooms in sheet order (also used for saved plans of earlier days, which were stored in the older order) */
+export const sortSheetRooms = (rooms) => [...(rooms || [])].sort(bySheetOrder);
+
+/** short marks printed on a room from its reservation notes (Sprint 29.8) */
+export const FLAG_LABEL = { late: 'LATE C/O', b2b: 'B2B' };
+export const FLAG_TITLE = { late: 'The reservation notes mention a late check-out', b2b: 'The reservation notes mention a back-to-back' };
+
+/** one short label per housekeeper for the all-rooms sheet: "HK3" for the numbered ones, the first name for named staff (a repeat gets the last initial), else the position. */
+export function hkLabels(list) {
+  const out = new Map(), used = new Map();
+  (list || []).forEach((h, i) => {
+    const name = String(h.name || '').trim(); const num = /^Housekeeper (\d+)$/.exec(name);
+    let label = num ? `HK${num[1]}` : /[A-Za-z]/.test(name) ? name.split(/\s+/)[0].slice(0, 9) : `HK${i + 1}`;
+    if (!num && /[A-Za-z]/.test(name) && used.has(label)) { const last = name.split(/\s+/)[1]; label = `${label} ${last ? last[0] + '.' : i + 1}`; }
+    used.set(label, true); out.set(h.userId, label);
+  });
+  return out;
+}
+
 const WHY_TOMORROW = { dirty: 'Dirty now — needed for a booked arrival', tonight: 'Checks out today — needed for a booked arrival', tomorrow: 'Checks out tomorrow — needed for a booked arrival' };
 
 // floors are always normalised ('02' and '2' are the same floor — the stay-over rooms of the plan carry the reservation's raw floor id)
@@ -64,7 +95,7 @@ const mkItem = (roomNumber, typeCode, floorId, kind, why, priority, tbd = false)
 export const isRoomLocked = (r) => !!(r && (r.doNotMoveRoom || r.roomLocked || r.roomAssignmentLocked || r.lockedRoom));
 
 /** @returns {{date, offset, items, unplaced:{clean:number, service:number}}} */
-export function buildWorkList({ payload, live, allowance, offset = 0, lockedRooms /* , priorityTypes — retired in 28.6, see the PRIORITY note above */ }) {
+export function buildWorkList({ payload, live, allowance, offset = 0, lockedRooms, noteFlags /* , priorityTypes — retired in 28.6, see the PRIORITY note above */ }) {
   const today = (live && live.forecastDate) || (payload && payload.forecastDate) || '';
   const date = today ? addDays(today, offset) : '';   // before the room data has loaded there is no date yet
   const items = [], unplaced = { clean: 0, service: 0 };
@@ -108,6 +139,8 @@ export function buildWorkList({ payload, live, allowance, offset = 0, lockedRoom
   ((payload && payload.reservations) || []).forEach(r => { if (r.status === 'RES' && r.roomNumber && isRoomLocked(r) && String(r.arrivalDate).slice(0, 10) <= date) locked.add(String(r.roomNumber)); });
   // every locked room that has work gets the lock mark; clean ones also go first
   items.forEach(i => { if (!i.tbd && locked.has(i.roomNumber)) { i.locked = true; if (i.kind === 'clean' && !i.ip) { i.priority = true; i.why = `${i.why} — guest asked not to be moved (do not move)`; } } });
+  // Sprint 29.8: marks from the reservation notes (late check-out / back-to-back), room number → ['late', 'b2b'] — served by /housekeeping/note-flags
+  if (noteFlags && typeof noteFlags === 'object') items.forEach(i => { const f = !i.tbd && Array.isArray(noteFlags[i.roomNumber]) ? noteFlags[i.roomNumber].filter(x => FLAG_LABEL[x]) : []; if (f.length) i.flags = f; });
   // pre-assigned arrivals: a reservation (arriving that day) that already holds THIS room. Together with the do-not-move rooms above, these are the PRIORITY rooms.
   const pre = preAssignedRooms(payload, date, offset === 0 ? live : null);
   items.forEach(i => {
@@ -293,12 +326,12 @@ export function resolveAssign(items, hks, pinned = {}, auto = {}) {
   return out;
 }
 
-/** What gets saved / printed: per housekeeper, priority rooms first, then by floor and room number. */
+/** What gets saved / printed: per housekeeper, CLEAN FIRST (priority) rooms on top, then plain room-number order (29.8 — see bySheetOrder). */
 export function toAssignments(items, assign, hks, pinned = {}) {
   return hks.map(h => ({
     userId: h.userId, name: h.name,
     rooms: items.filter(i => assign[i.roomNumber] === h.userId)
-      .sort((a, b) => ((b.priority ? 1 : 0) - (a.priority ? 1 : 0)) || ((b.first ? 1 : 0) - (a.first ? 1 : 0)) || ((b.pre ? 1 : 0) - (a.pre ? 1 : 0)) || byRoom(a, b))
+      .sort(bySheetOrder)
       .map(i => {
         const o = { roomNumber: i.roomNumber, kind: i.kind };
         if (i.priority) o.priority = true;
@@ -323,11 +356,13 @@ export const MASTER_GROUPS = 3;
 
 /** @param {number} [offset] 0 = today (the room board), 1 = tomorrow (the planned day: today's board moved forward by the plan)
  *  @returns {{rooms: {room, floorId, status, cat, pre, work, kind}[], rows: (object|null)[][], counts, total}} */
-export function buildMasterSheet({ payload, live, items, offset = 0 }) {
+export function buildMasterSheet({ payload, live, items, offset = 0, crew = [] }) {
   const sheet = buildRoomSheet(payload, live);
   const date = sheet.date ? addDays(sheet.date, offset) : '';
   const preSet = preAssignedRooms(payload, date, offset === 0 ? live : null);
   const byRoomNo = new Map((items || []).filter(i => !i.tbd).map(i => [i.roomNumber, i]));
+  // Sprint 29.8: who has which room — `crew` = [{ userId, name, rooms: [roomNumber, …] }] (what is assigned right now, so a last-minute change shows on the next print)
+  const labels = hkLabels(crew), who = new Map(); crew.forEach(c => (c.rooms || []).forEach(rn => who.set(String(rn), labels.get(c.userId))));
   const rooms = [];
   for (const f of sheet.floors) for (const r of f.rooms) {
     const it = byRoomNo.get(r.roomNumber), pre = !!((it && it.pre) || preSet.has(r.roomNumber));
@@ -335,11 +370,14 @@ export function buildMasterSheet({ payload, live, items, offset = 0 }) {
     if (r.tone === 'off') status = 'Out of service';
     else if (it && it.ip) status = 'In progress';
     else if (it && it.kind === 'service') status = it.stay || r.checkout || '';
-    rooms.push({ room: r.roomNumber, floorId: f.floorId, status, cat: it ? (it.cat || catOf(it)) : null, pre, work: !!it, kind: it ? it.kind : null });
+    const flags = it && it.flags ? it.flags : [];
+    if (flags.length && r.tone !== 'off') status = [...flags.map(x => FLAG_LABEL[x]), status].filter(Boolean).join(' · ');   // a departure's status is otherwise blank — the note mark goes there (first, so a narrow cell never cuts it off)
+    rooms.push({ room: r.roomNumber, floorId: f.floorId, status, cat: it ? (it.cat || catOf(it)) : null, pre, work: !!it, kind: it ? it.kind : null, flags, hk: who.get(String(r.roomNumber)) || (crew.length && it && !it.ip ? '—' : '') });   // '—' = needs work, nobody has it yet (an in-progress room is already being done)
   }
-  rooms.sort((a, b) => floorRank(a.floorId) - floorRank(b.floorId) || String(a.room).localeCompare(String(b.room), undefined, { numeric: true }));
+  rooms.sort((a, b) => compareRoomNumbers(a.room, b.room));
   const per = Math.max(1, Math.ceil(rooms.length / MASTER_GROUPS)), rows = [];
   for (let i = 0; i < per; i += 1) rows.push(Array.from({ length: MASTER_GROUPS }, (_, g) => rooms[g * per + i] || null));
   const counts = { clean: rooms.filter(r => r.kind === 'clean').length, service: rooms.filter(r => r.kind === 'service').length, priority: rooms.filter(r => r.cat === 'priority').length };
-  return { rooms, rows, counts, total: rooms.length, asOf: sheet.asOf, source: sheet.source, date, offset };
+  const roster = crew.map(c => ({ userId: c.userId, label: labels.get(c.userId), name: c.name, rooms: [...(c.rooms || [])].map(String).sort(compareRoomNumbers) })).filter(c => c.rooms.length);
+  return { rooms, rows, counts, total: rooms.length, asOf: sheet.asOf, source: sheet.source, date, offset, roster };
 }

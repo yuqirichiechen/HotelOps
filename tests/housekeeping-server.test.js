@@ -2,13 +2,21 @@
 //   node tests/housekeeping-server.test.js "$PWD"
 const ROOT = process.argv[2]; const SRV = ROOT + '/server'; const assert = require('assert'); const { execSync } = require('child_process'); const fs = require('fs');
 process.env.PORT = '3993'; process.env.JWT_SECRET = 'x'.repeat(40); process.env.DATABASE_URL = 'postgres://u:p@127.0.0.1:1/none';
-const jwt = require(SRV + '/node_modules/jsonwebtoken'); const pg = require(SRV + '/node_modules/pg'); const { sanitizePlan, sanitizePrefs, parsePrefs } = require(SRV + '/housekeeping');
+const jwt = require(SRV + '/node_modules/jsonwebtoken'); const pg = require(SRV + '/node_modules/pg'); const { sanitizePlan, sanitizePrefs, parsePrefs, detectNoteFlags } = require(SRV + '/housekeeping');
+const NOTE_ROWS = [   // what the stored guest details give back for 2026-10-19: room, departure day, comments
+  { room_number: '212', dep: '2026-10-19', comments: ['VIP. Guest asked for LATE CHECK OUT 2pm, approved by Bolla'] },
+  { room_number: '305', dep: '2026-10-21', comments: ['Late checkout requested for Wednesday'] },          // departs LATER: not a late check-out today
+  { room_number: '310', dep: '2026-10-21', comments: ['this is a back to back with 311'] },
+  { room_number: '310', dep: '2026-10-19', comments: ['guest lco'] },                                          // a second reservation in the same room (the one leaving today)
+  { room_number: '120', dep: '2026-10-19', comments: ['Allergic to feathers', 'late arrival after 10pm'] },
+];
 const rows = new Map(); const sqls = []; const settingsStore = {};
 pg.Pool.prototype.query = async function (sql, params) { const q = String(sql).replace(/\s+/g, ' '); sqls.push({ q, params });
   if (/INSERT INTO app_settings/.test(q) && /'hk_prefs'/.test(q)) { settingsStore.hk_prefs = params[0]; return { rows: [], rowCount: 1 }; }
   if (/FROM app_settings WHERE key = 'hk_prefs'/.test(q)) return { rows: settingsStore.hk_prefs ? [{ value: settingsStore.hk_prefs }] : [] };
   if (/INSERT INTO app_settings/.test(q)) { settingsStore[params[0]] = params[1]; return { rows: [], rowCount: 1 }; }
   if (/FROM app_settings/.test(q)) return { rows: Object.entries(settingsStore).map(([key, value]) => ({ key, value })) };
+  if (/summary->'comments'/.test(q)) return { rows: params[1] === '2026-10-19' ? NOTE_ROWS : [] };
   if (/doNotMoveRoom/.test(q)) return { rows: params[1] === '2026-10-19' ? [{ room_number: '102' }, { room_number: '110' }] : [] };
   if (/BETWEEN \$2 AND \$3/.test(q)) { const out = []; for (const [k, r] of rows) { const [pp, d] = k.split('|'); if (pp === params[0] && d >= params[1] && d <= params[2]) out.push({ date: d, hks: r.assignments.length, rooms: r.assignments.reduce((n, a) => n + a.rooms.length, 0), updated_at: r.at }); } return { rows: out }; }
   if (/FROM hk_plans/.test(q)) { const r = rows.get(params[0] + '|' + params[1]); return { rows: r ? [{ date: params[1], settings: r.settings, assignments: r.assignments, updated_at: r.at }] : [] }; }
@@ -70,6 +78,22 @@ const NOW = new Date('2026-10-19T12:00:00Z'); const good = { date: '2026-10-19',
       for (const bad of ['maybe', '', '1', 'TRUE']) assert.strictEqual((await put(T.dev, bad)).status, 400, key + ' rejects ' + JSON.stringify(bad));
       assert(require(ROOT + '/server/frontdesk').SETTINGS_ALLOWED.includes(key), key + ': the front desk portal reads it too');
     }
+  });
+  await t('29.8 detectNoteFlags: late check-out and back-to-back wording is found (any case, hyphens, "LCO", "b2b", "check out at 2pm"); look-alikes are not — a wrong mark on a printed sheet costs more than a missed one', () => {
+    const late = ['Guest requested LATE CHECK OUT 2pm', 'late check-out approved', 'Late checkout', 'LCO', 'late c/o please', 'Late departure', 'extended checkout', 'Check out at 2pm', 'checkout by 3 PM', 'check-out 14:00'];
+    const b2b = ['back to back with 212', 'Back-to-Back', 'B2B', 'b/b', 'same day turn', 'Same-day turnover'];
+    const none = ['Check out at 12 pm', 'checkout 11am', 'early check in', 'Allergic to feathers', 'late arrival after 10pm', 'please collect keys at the late shift', 'check out is at noon', 'blobby', ''];
+    for (const x of late) assert.deepStrictEqual(detectNoteFlags([x]), ['late'], x); for (const x of b2b) assert.deepStrictEqual(detectNoteFlags([x]), ['b2b'], x); for (const x of none) assert.deepStrictEqual(detectNoteFlags([x]), [], JSON.stringify(x));
+    assert.deepStrictEqual(detectNoteFlags(['b2b', 'late checkout']), ['late', 'b2b'], 'both, always in this order'); assert.deepStrictEqual(detectNoteFlags(null), []); assert.deepStrictEqual(detectNoteFlags([5, {}, null, 'LCO']), ['late'], 'junk entries are skipped');
+    assert.deepStrictEqual(detectNoteFlags(['x'.repeat(100000) + ' lco']), [], 'only the first 2000 characters of a comment are read');
+  });
+  await t('29.8 /note-flags: room numbers + codes only (never the note text); "late" only on the day the guest leaves, "b2b" on any day of the stay; one room can carry both; admin/dev only; date validated; same SQL scope as the locked rooms', async () => {
+    assert.strictEqual((await http('/api/admin/housekeeping/note-flags?date=2026-10-19')).status, 401); assert.strictEqual((await http('/api/admin/housekeeping/note-flags?date=2026-10-19', { token: T.staff })).status, 403);
+    assert.strictEqual((await http('/api/admin/housekeeping/note-flags?date=nope', { token: T.admin })).status, 400); assert.strictEqual((await http('/api/admin/housekeeping/note-flags', { token: T.admin })).status, 400);
+    const r = await http('/api/admin/housekeeping/note-flags?date=2026-10-19', { token: T.admin }); assert.strictEqual(r.status, 200);
+    assert.deepStrictEqual(r.body, { success: true, flags: { 212: ['late'], 310: ['late', 'b2b'] } }, '305 leaves later (no late mark); 120 has nothing');
+    assert(!/VIP|Bolla|feathers|requested|approved/i.test(JSON.stringify(r.body)), 'no note text in the response'); assert.deepStrictEqual((await http('/api/admin/housekeeping/note-flags?date=2026-10-20', { token: T.dev })).body, { success: true, flags: {} });
+    const q = sqls.filter(x => /summary->'comments'/.test(x.q) && x.params[1] === '2026-10-19').pop(); assert(q && /gone_at IS NULL/.test(q.q) && /status IN \('INH', 'RES'\)/.test(q.q) && /property_id = \$1/.test(q.q) && !/INSERT|UPDATE|DELETE/i.test(q.q), 'a read-only, property-scoped query over live reservations');
   });
   await t('24.9 TWO SHEETS: setting hk_print_slips — only DEV can write it, managers can READ it, only "true" / "false" are accepted; the front-desk allow-list passes it through', async () => {
     const put = (token, v) => http('/api/admin/settings', { method: 'PUT', token, body: { hk_print_slips: v } });

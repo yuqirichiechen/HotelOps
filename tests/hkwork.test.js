@@ -204,4 +204,37 @@ t('BALANCE end to end on the same awkward day (clean-heavy ground floor, service
   assert(Object.keys(as).length === items.length); assert(Math.min(...L) >= 9, 'loads ' + L.join('/')); assert(Math.max(...L) - Math.min(...L) <= 3, 'spread ' + L.join('/'));
   const fl = hk.map(h => new Set(items.filter(i => as[i.roomNumber] === h.userId).map(i => i.floorId)).size); assert(Math.max(...fl) <= 2, 'nobody gets 3 floors: ' + fl.join('/'));
 });
+// ---- Sprint 29.8 --------------------------------------------------------------------------------------------------------------------------------------------
+t('29.8 SHEET ORDER: marked CLEAN FIRST rooms on top, then plain ROOM-NUMBER order — G rooms first, then 101 … 435; the floor id, the forecast "first" hint and "pre-assigned" no longer reorder anything', () => {
+  const sorted = (list) => HK.sortSheetRooms(list.map(x => (typeof x === 'string' ? { roomNumber: x } : x))).map(r => r.roomNumber);
+  assert.deepStrictEqual(sorted(['435', '101', 'G35', '9', '210', 'G32', '102', '1001']), ['G32', 'G35', '9', '101', '102', '210', '435', '1001'], 'letter rooms first, then numeric (not text) order');
+  assert.deepStrictEqual(sorted([{ roomNumber: '214', first: true, pre: true }, { roomNumber: '103' }, { roomNumber: '209', floorId: '0' }, { roomNumber: '101', floorId: 'unknown' }, { roomNumber: '130', floorId: '9' }]), ['101', '103', '130', '209', '214'], 'a bad / odd floor id, "first" and "pre" do not move a room');
+  assert.deepStrictEqual(sorted([{ roomNumber: '305' }, { roomNumber: '210', priority: true }, { roomNumber: '102' }, { roomNumber: '108', priority: true }]), ['108', '210', '102', '305'], 'priority first (in number order), then the rest');
+  assert.deepStrictEqual(sorted([{ roomNumber: 'T0C1', tbd: true }, { roomNumber: '104' }, { roomNumber: 'T0P1', tbd: true, priority: true }, { roomNumber: '102' }]), ['T0P1', '102', '104', 'T0C1'], 'a placeholder (TBD) for a booked arrival is priority; the other placeholders come last');
+  assert.strictEqual(HK.compareRoomNumbers('101', '101'), 0);
+});
+t('29.8 toAssignments uses that order — a room the forecast hints "first" (or that a reservation pre-assigned) no longer jumps ahead unmarked', () => {
+  const items = [{ roomNumber: '209', floorId: '2', kind: 'clean', first: true }, { roomNumber: '101', floorId: '1', kind: 'clean' }, { roomNumber: '103', floorId: '1', kind: 'clean', priority: true }, { roomNumber: '205', floorId: '2', kind: 'service', pre: true }, { roomNumber: 'G32', floorId: 'G', kind: 'clean' }];
+  const out = HK.toAssignments(items, { 209: 'a', 101: 'a', 103: 'a', 205: 'a', G32: 'a' }, H('a'), {}); assert.deepStrictEqual(out[0].rooms.map(r => r.roomNumber), ['103', 'G32', '101', '205', '209']);
+});
+t('29.8 hkLabels: "Housekeeper 3" → HK3; named staff → first name (a repeat gets the last initial); a blank / underscore name → its position', () => {
+  const m = HK.hkLabels([{ userId: 'a', name: 'Housekeeper 1' }, { userId: 'b', name: 'Maria Lopez' }, { userId: 'c', name: 'Maria Ruiz' }, { userId: 'd', name: '__________' }, { userId: 'e', name: 'Housekeeper 12' }]);
+  assert.deepStrictEqual([...m.values()], ['HK1', 'Maria', 'Maria R.', 'HK4', 'HK12']); assert.strictEqual(HK.hkLabels(null).size, 0);
+});
+t('29.8 NOTE MARKS: the work list carries the late check-out / back-to-back marks the server found (room → codes); unknown codes and placeholders are ignored; with no data nothing is marked', () => {
+  const w = HK.buildWorkList({ payload, live: null, allowance: allow, offset: 0, noteFlags: { 104: ['late'], 105: ['b2b', 'late'], 201: ['nonsense'], 999: ['late'] } }); const by = Object.fromEntries(w.items.map(i => [i.roomNumber, i]));
+  assert.deepStrictEqual(by['104'].flags, ['late']); assert.deepStrictEqual(by['105'].flags, ['b2b', 'late']); assert.strictEqual(by['201'].flags, undefined, 'unknown codes are dropped'); assert(!w.items.some(i => i.roomNumber === '999'));
+  assert(HK.buildWorkList({ payload, live: null, allowance: allow, offset: 0 }).items.every(i => !i.flags), 'nothing marked without data'); assert(HK.buildWorkList({ payload, live: null, allowance: allow, offset: 0, noteFlags: null }).items.every(i => !i.flags));
+  assert.deepStrictEqual([HK.FLAG_LABEL.late, HK.FLAG_LABEL.b2b], ['LATE C/O', 'B2B']);
+});
+t('29.8 MASTER SHEET knows who has which room: an HK label per assigned room, "—" for a room that needs work and nobody has, a roster per housekeeper (numbers in order); an in-progress room is never "unassigned"; note marks lead the status; no crew = no labels', () => {
+  const w = HK.buildWorkList({ payload, live: null, allowance: allow, offset: 0, noteFlags: { 104: ['late'], 105: ['b2b'] } });
+  const bare = HK.buildMasterSheet({ payload, live: null, items: w.items }); assert(bare.rooms.every(r => r.hk === ''), 'no crew: no labels'); assert.deepStrictEqual(bare.roster, []);
+  const crew = [{ userId: 'u1', name: 'Housekeeper 1', rooms: ['201', '102'] }, { userId: 'u2', name: 'Housekeeper 2', rooms: ['104'] }];
+  const m = HK.buildMasterSheet({ payload, live: null, items: w.items, crew }); const by = Object.fromEntries(m.rooms.map(r => [r.room, r]));
+  assert.deepStrictEqual([by['102'].hk, by['201'].hk, by['104'].hk], ['HK1', 'HK1', 'HK2']); assert.strictEqual(by['105'].hk, '—', 'needs work, nobody has it'); assert.strictEqual(by['103'].hk, '', 'in progress: someone is already on it'); assert.strictEqual(by['101'].hk, '', 'nothing to do there');
+  assert.deepStrictEqual(m.roster.map(c => [c.label, c.rooms]), [['HK1', ['102', '201']], ['HK2', ['104']]]); assert(/^LATE C\/O/.test(by['104'].status), by['104'].status); assert(/^B2B/.test(by['105'].status), by['105'].status);
+  assert.deepStrictEqual(m.rooms.map(r => r.room), ['101', '102', '103', '104', '105', '201', '202', '203'], 'room-number order');
+  assert.deepStrictEqual(HK.buildMasterSheet({ payload, live: null, items: w.items, crew: [{ userId: 'u3', name: 'Housekeeper 3', rooms: [] }] }).roster, [], 'a housekeeper with no rooms is not listed');
+});
 console.log(`\n${pass} passed${process.exitCode ? ', SOME FAILED' : ''}`);

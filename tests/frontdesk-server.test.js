@@ -67,7 +67,7 @@ let pass = 0; const t = async (n, f) => { try { await f(); pass++; console.log('
   require(ROOT + '/server.js'); await sleep(600);
 
   const READS = ['/api/frontdesk/forecast/current', '/api/frontdesk/forecast/live', '/api/frontdesk/employees', '/api/frontdesk/settings', '/api/frontdesk/housekeeping/plan?date=2026-11-02',
-    '/api/frontdesk/housekeeping/plans?from=2026-10-20&to=2026-11-03', '/api/frontdesk/housekeeping/locked-rooms?date=2026-11-02', '/api/frontdesk/housekeeping/prefs'];
+    '/api/frontdesk/housekeeping/plans?from=2026-10-20&to=2026-11-03', '/api/frontdesk/housekeeping/locked-rooms?date=2026-11-02', '/api/frontdesk/housekeeping/note-flags?date=2026-11-02', '/api/frontdesk/housekeeping/prefs'];
   await t('every staff-portal route: no token 401 · staff without the page 403 (incl. a department NAMED Front Desk with no pages, and the old front_desk role) · staff with the pages, manager and dev allowed', async () => {
     for (const p of READS) {
       assert.strictEqual((await http(p)).status, 401, 'none ' + p); for (const who of ['employee', 'noDept', 'nameOnly', 'roleOnly', 'roleNoDept']) assert.strictEqual((await http(p, { token: T[who] })).status, 403, who + ' ' + p);
@@ -79,7 +79,7 @@ let pass = 0; const t = async (n, f) => { try { await f(); pass++; console.log('
   });
   await t('EACH PAGE OPENS ITS OWN ROUTES: Housekeeping → the room board, plans, prefs, staff picker; Reservations → the forecast + room board; any page → the allow-listed settings; Logbook alone does not open Housekeeping or the forecast', async () => {
     const code = async (p, who) => (await http(p, { token: T[who] })).status;
-    const HK = ['/api/frontdesk/housekeeping/plan?date=2026-11-02', '/api/frontdesk/housekeeping/plans?from=2026-10-20&to=2026-11-03', '/api/frontdesk/housekeeping/locked-rooms?date=2026-11-02', '/api/frontdesk/housekeeping/prefs', '/api/frontdesk/employees'];
+    const HK = ['/api/frontdesk/housekeeping/plan?date=2026-11-02', '/api/frontdesk/housekeeping/plans?from=2026-10-20&to=2026-11-03', '/api/frontdesk/housekeeping/locked-rooms?date=2026-11-02', '/api/frontdesk/housekeeping/note-flags?date=2026-11-02', '/api/frontdesk/housekeeping/prefs', '/api/frontdesk/employees'];
     for (const p of HK) { assert.strictEqual(await code(p, 'onlyHk'), 200, 'onlyHk ' + p); for (const who of ['onlyRes', 'onlyLog']) assert.strictEqual(await code(p, who), 403, who + ' ' + p); }
     for (const p of ['/api/frontdesk/forecast/current', '/api/frontdesk/forecast/live']) { for (const who of ['onlyRes', 'onlyHk']) assert.strictEqual(await code(p, who), 200, who + ' ' + p); assert.strictEqual(await code(p, 'onlyLog'), 403, 'onlyLog ' + p); }
     for (const who of ['onlyRes', 'onlyHk', 'onlyLog']) assert.strictEqual(await code('/api/frontdesk/settings', who), 200, 'settings for any page: ' + who); assert.strictEqual(await code('/api/frontdesk/settings', 'nameOnly'), 403);
@@ -120,10 +120,10 @@ let pass = 0; const t = async (n, f) => { try { await f(); pass++; console.log('
     assert.strictEqual(queries, q0, 'zero DB queries for live polls'); assert.strictEqual(liveCalls, calls0, 'served from the 20 s cache'); assert(!/guest/i.test(JSON.stringify(LIVE)));
   });
   await t('a front-desk user can save and read back a housekeeping plan; the saver is recorded', async () => {
-    const plan = { date: '2026-11-02', settings: { min: 10, max: 15, cleanWeight: 1, serviceWeight: 0.5 }, assignments: [{ userId: UID, name: 'Bryan', rooms: [{ roomNumber: '101', kind: 'clean' }] }] };
+    const D = new Date().toISOString().slice(0, 10); const plan = { date: D,   /* today: the server only accepts plan dates within 40 days of now, so a fixed date rots */ settings: { min: 10, max: 15, cleanWeight: 1, serviceWeight: 0.5 }, assignments: [{ userId: UID, name: 'Bryan', rooms: [{ roomNumber: '101', kind: 'clean' }] }] };
     const put = await http('/api/frontdesk/housekeeping/plan', { method: 'PUT', token: T.desk, body: plan }); assert.strictEqual(put.status, 200); assert(put.body.success);
-    const got = await http('/api/frontdesk/housekeeping/plan?date=2026-11-02', { token: T.desk }); assert.strictEqual(got.body.plan.assignments[0].rooms[0].roomNumber, '101');
-    const same = await http('/api/admin/housekeeping/plan?date=2026-11-02', { token: T.admin }); assert.strictEqual(same.body.plan.assignments[0].name, 'Bryan', 'managers see the desk’s plan');
+    const got = await http('/api/frontdesk/housekeeping/plan?date=' + D, { token: T.desk }); assert.strictEqual(got.body.plan.assignments[0].rooms[0].roomNumber, '101');
+    const same = await http('/api/admin/housekeeping/plan?date=' + D, { token: T.admin }); assert.strictEqual(same.body.plan.assignments[0].name, 'Bryan', 'managers see the desk’s plan');
     assert.strictEqual([...plans.values()][0].by, UID);
     assert.strictEqual((await http('/api/frontdesk/housekeeping/plan', { method: 'PUT', token: T.desk, body: { ...plan, date: 'nope' } })).status, 400, 'same validation as the manager route');
   });

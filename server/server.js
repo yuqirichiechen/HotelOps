@@ -1302,7 +1302,7 @@ app.get('/api/admin/employees', requireAuth, requireRole('admin'), async (req, r
 
 // ── Sprint 23: housekeeping plans (who cleans / services which rooms, per day) ───────────────────────────────────────────────────────────
 // Read on page open, written only on Save/Print — no timers (Neon bills awake time). Managers and dev.
-const { sanitizePlan, sanitizePrefs, parsePrefs } = require('./housekeeping');
+const { sanitizePlan, sanitizePrefs, parsePrefs, detectNoteFlags } = require('./housekeeping');
 const pinVault = require('./pinvault');   // Sprint 24.4: encrypted PIN copy, revealed by dev only
 const { redactCurrentResponse, pickSettings, SETTINGS_ALLOWED, validFdCards } = require('./frontdesk');   // Sprint 24: what the front-desk portal may read
 const hkProperty = () => process.env.SYNC_PROPERTY_KEY || 'default';
@@ -1343,6 +1343,25 @@ const hkLockedRooms = async (req, res) => {
     return res.json({ success: true, rooms: rows.map(r => String(r.room_number)) });
   } catch (err) { console.error('[hk:locked]', err && err.message); return res.status(500).json({ success: false, message: 'Server error' }); }
 };
+// Sprint 29.8 — rooms whose reservation NOTES mention a late check-out or a back-to-back ("late check out", "LCO", "b2b" …): { flags: { '212': ['late'], '305': ['b2b'] } }. Read-only, from the
+// stored guest details (no rGuest call); the note text is not returned. 'late' only counts on the day the guest departs; 'b2b' on any day of the stay.
+const hkNoteFlags = async (req, res) => {
+  const date = String(req.query.date || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return res.status(400).json({ success: false, message: 'date must be YYYY-MM-DD' });
+  try {
+    const { rows } = await pool.query(
+      `SELECT h.room_number, to_char(h.departure_date, 'YYYY-MM-DD') AS dep, d.summary->'comments' AS comments
+         FROM reservation_history h JOIN reservation_detail d ON d.reservation_id = h.reservation_id
+        WHERE h.property_id = $1 AND h.gone_at IS NULL AND h.status IN ('INH', 'RES') AND h.room_number IS NOT NULL AND h.room_number <> ''
+          AND h.arrival_date <= $2 AND h.departure_date >= $2 AND jsonb_array_length(COALESCE(d.summary->'comments', '[]'::jsonb)) > 0`, [hkProperty(), date]);
+    const flags = {};
+    for (const r of rows) {
+      const found = detectNoteFlags(r.comments).filter(f => f !== 'late' || r.dep === date);
+      if (found.length) { const k = String(r.room_number); flags[k] = [...new Set([...(flags[k] || []), ...found])].sort((a, b) => (a === 'late' ? -1 : 1) - (b === 'late' ? -1 : 1)); }
+    }
+    return res.json({ success: true, flags });
+  } catch (err) { console.error('[hk:noteflags]', err && err.message); return res.status(500).json({ success: false, message: 'Server error' }); }
+};
 const hkPutPlan = async (req, res) => {
   const plan = sanitizePlan(req.body);
   if (plan.error) return res.status(400).json({ success: false, message: plan.error });
@@ -1374,6 +1393,7 @@ for (const [base, gate] of [['/api/admin', requireRole('admin')], ['/api/frontde
   app.get(`${base}/housekeeping/plan`,         requireAuth, gate, hkGetPlan);
   app.get(`${base}/housekeeping/plans`,        requireAuth, gate, hkListPlans);
   app.get(`${base}/housekeeping/locked-rooms`, requireAuth, gate, hkLockedRooms);
+  app.get(`${base}/housekeeping/note-flags`,   requireAuth, gate, hkNoteFlags);
   app.put(`${base}/housekeeping/plan`,         requireAuth, gate, hkPutPlan);
   app.get(`${base}/housekeeping/prefs`,        requireAuth, gate, hkGetPrefs);
   app.put(`${base}/housekeeping/prefs`,        requireAuth, gate, hkPutPrefs);

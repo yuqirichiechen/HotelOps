@@ -75,4 +75,25 @@ const EMPTY_PREFS = () => ({ floors: {}, priorityTypes: [] });
 /** Stored JSON text → clean prefs (anything unreadable → empty). */
 function parsePrefs(text) { try { const r = sanitizePrefs(JSON.parse(String(text))); return r.error ? EMPTY_PREFS() : r.prefs; } catch { return EMPTY_PREFS(); } }
 
-module.exports = { sanitizePlan, sanitizeSettings, sanitizePrefs, parsePrefs, DEFAULTS };
+// Sprint 29.8 — marks on a room from the reservation's NOTES (rGuest comments). The front desk writes "late check out" / "back to back" on the paper sheet because rGuest does not
+// send it to this app; the stored reservation comments do. Only a few clear phrases count (a wrong mark on a printed sheet costs more than a missed one), and the note TEXT never leaves
+// the server — the route returns room numbers and these codes only.
+//   'late' — a late check-out (the room will not be free at the usual time)      'b2b' — back-to-back / same-day turn
+const LATE_RES = [
+  /\blate[\s_-]*(?:check[\s_-]*out|checkout|c\/o|co\b|departure|out\b)/i,
+  /\blco\b/i,
+  /\bextended[\s_-]*(?:check[\s_-]*out|checkout)\b/i,
+  /\bcheck[\s_-]*out\b[^.\n]{0,25}?\b(?:[1-9]|1[01])(?::[0-5]\d)?\s*p\.?m\b/i,            // "check out at 2pm" (12 pm is the normal time)
+  /\bcheck[\s_-]*out\b[^.\n]{0,25}?\b(?:1[3-9]|2[0-3]):[0-5]\d\b/i,                         // "check out 14:00"
+];
+const B2B_RES = [/\bback[\s_-]*to[\s_-]*back\b/i, /\bb[\s_-]*2[\s_-]*b\b/i, /\bb\/b\b/i, /\bsame[\s_-]*day[\s_-]*(?:turn|turnover|turn[\s_-]*around)\b/i];
+/** @param {string[]} texts the reservation / guest-profile comments  @returns {('late'|'b2b')[]} in a fixed order */
+function detectNoteFlags(texts) {
+  const list = (Array.isArray(texts) ? texts : []).filter(t => typeof t === 'string').map(t => t.slice(0, 2000));
+  const out = [];
+  if (list.some(t => LATE_RES.some(re => re.test(t)))) out.push('late');
+  if (list.some(t => B2B_RES.some(re => re.test(t)))) out.push('b2b');
+  return out;
+}
+
+module.exports = { sanitizePlan, sanitizeSettings, sanitizePrefs, parsePrefs, detectNoteFlags, DEFAULTS };

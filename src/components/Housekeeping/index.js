@@ -23,7 +23,7 @@ import useDragAutoScroll from './useDragAutoScroll';
 import HkRoomTable from './HkRoomTable';
 import HkPrintColors from './HkPrintColors';
 import ConfirmModal from '../shared/ConfirmModal';
-import { buildWorkList, summarize, balance, warnings, reconcile, resolveAssign, toAssignments, weightOf, parseColors, buildMasterSheet, DEFAULT_SETTINGS } from './hkWork';
+import { buildWorkList, summarize, balance, warnings, reconcile, resolveAssign, toAssignments, weightOf, parseColors, buildMasterSheet, sortSheetRooms, FLAG_LABEL, FLAG_TITLE, DEFAULT_SETTINGS } from './hkWork';
 import './Housekeeping.css';
 import Icon from '../shared/Icon';
 
@@ -121,7 +121,7 @@ const RoomCard = ({ it, group, pinned, selected, pick, justMoved, guest, dev, re
     onDragStart={(e) => onDragStart(e, it.roomNumber)} onDragEnd={onDragEnd}
   >
     {pick && <span className={`hk-rc-box${selected ? ' on' : ''}`} aria-hidden="true">{selected ? <Icon name="check" size="1em" /> : ''}</span>}
-    <span className="hk-rc-top"><strong>{it.tbd ? 'TBD' : it.roomNumber}</strong><span className="hk-rc-marks">{it.locked && <i className="hk-rc-lock" title="Guest asked not to be moved" aria-hidden="true">⚑</i>}{it.ip && <i className="hk-rc-iptag" title="In progress — someone is already on this room">IP</i>}{it.priority && <i className="hk-rc-star" aria-hidden="true">★</i>}</span></span>
+    <span className="hk-rc-top"><strong>{it.tbd ? 'TBD' : it.roomNumber}</strong><span className="hk-rc-marks">{it.locked && <i className="hk-rc-lock" title="Guest asked not to be moved" aria-hidden="true">⚑</i>}{it.ip && <i className="hk-rc-iptag" title="In progress — someone is already on this room">IP</i>}{(it.flags || []).map(f => <i key={f} className={`hk-rc-flag hk-rc-flag-${f}`} title={FLAG_TITLE[f]}>{FLAG_LABEL[f]}</i>)}{it.priority && <i className="hk-rc-star" aria-hidden="true">★</i>}</span></span>
     <small>{it.typeCode}</small>
     {dev && guest && <em className="hk-rc-guest">{guest}</em>}
     {pinned && !readOnly && <button type="button" className="hk-rc-pin" aria-label={`Let the balancer move room ${it.roomNumber}`} title="Placed by hand — click to let the balancer move it" onClick={(e) => { e.stopPropagation(); onUnpin(it.roomNumber); }}>●</button>}
@@ -220,6 +220,7 @@ const Housekeeping = ({ mode = 'manager', apiBase = '/admin', simple = false }) 
   const [canScroll, setCanScroll] = useState({ l: false, r: false });
   const [lastStays, setLastStays] = useState({});
   const [lockedRooms, setLockedRooms] = useState([]);
+  const [noteFlags, setNoteFlags] = useState({});   // Sprint 29.8: room → ['late' | 'b2b'] from the reservation notes (stored guest details; no note text)
   const [justMoved, setJustMoved] = useState([]);
   const dragRef = useRef(null);
   const autoScroll = useDragAutoScroll();
@@ -283,7 +284,17 @@ const Housekeeping = ({ mode = 'manager', apiBase = '/admin', simple = false }) 
     })();
     return () => { alive = false; };
   }, [date, readOnly, apiBase]);
-  const work = useMemo(() => (readOnly ? { date, offset, items: [], unplaced: { clean: 0, service: 0 } } : buildWorkList({ payload, live, allowance, offset, lockedRooms })), [payload, live, allowance, offset, readOnly, date, lockedRooms]);
+  // Sprint 29.8: rooms whose reservation notes mention a late check-out / a back-to-back — marked on the room (screen + printed sheets); the note text itself is never sent here
+  useEffect(() => {
+    if (!date || readOnly) { setNoteFlags({}); return undefined; }
+    let alive = true;
+    (async () => {
+      const { ok, data } = await apiFetch(`${apiBase}/housekeeping/note-flags?date=${date}`);
+      if (alive) setNoteFlags(ok && data?.success && data.flags && typeof data.flags === 'object' ? data.flags : {});
+    })();
+    return () => { alive = false; };
+  }, [date, readOnly, apiBase]);
+  const work = useMemo(() => (readOnly ? { date, offset, items: [], unplaced: { clean: 0, service: 0 } } : buildWorkList({ payload, live, allowance, offset, lockedRooms, noteFlags })), [payload, live, allowance, offset, readOnly, date, lockedRooms, noteFlags]);
   const pastItems = useMemo(() => {
     if (!past) return [];
     return past.assignments.flatMap(a => a.rooms.map(r => { const f = normFloor(null, r.roomNumber); return { roomNumber: r.roomNumber, typeCode: r.typeCode || '', floorId: f, floorLabel: floorLabel(f), kind: r.kind, why: r.why || '', priority: !!r.priority, tbd: false, cat: r.cat, stay: r.stay, _owner: a.userId }; }));
@@ -505,13 +516,14 @@ const Housekeeping = ({ mode = 'manager', apiBase = '/admin', simple = false }) 
     if (dirty) setAsk({ title: 'Switch day?', message: 'You have unsaved changes for this day. They will be lost.', confirmLabel: 'Switch anyway', tone: 'danger', onConfirm: go }); else go();
   };
 
-  const master = useMemo(() => (printing === 'master' ? buildMasterSheet({ payload, live, items: work.items, offset }) : null), [printing, payload, live, work, offset]);
+  // Sprint 29.8: the all-rooms sheet shows who has which room (what is assigned right now — change an assignment and the next print follows)
+  const master = useMemo(() => (printing === 'master' ? buildMasterSheet({ payload, live, items: work.items, offset, crew: toAssignments(work.items, assign, hks, pinned).map(a => ({ userId: a.userId, name: a.name, rooms: a.rooms.map(r => r.roomNumber) })) }) : null), [printing, payload, live, work, offset, assign, hks, pinned]);
   const sheets = useMemo(() => {
     if (!printing || printing === 'master') return [];
     const shown = (a) => (viewSettings.blankNames && /^anon-/.test(a.userId) && /^Housekeeper \d+$/.test(a.name) ? BLANK_NAME : a.name);   // No name + "leave blank": an underscore line to write on
     const rows = readOnly
-      ? past.assignments.map(a => ({ userId: a.userId, name: shown(a), rooms: a.rooms.map(r => ({ ...itemByRoom.get(r.roomNumber), ...r })) }))
-      : toAssignments(work.items, assign, hks, pinned).map(a => ({ userId: a.userId, name: shown(a), rooms: a.rooms.map(r => ({ ...itemByRoom.get(r.roomNumber), ...r })) }));
+      ? past.assignments.map(a => ({ userId: a.userId, name: shown(a), rooms: sortSheetRooms(a.rooms.map(r => ({ ...itemByRoom.get(r.roomNumber), ...r }))) }))   // saved plans of earlier days were stored in the older order
+      : toAssignments(work.items, assign, hks, pinned).map(a => ({ userId: a.userId, name: shown(a), rooms: sortSheetRooms(a.rooms.map(r => ({ ...itemByRoom.get(r.roomNumber), ...r }))) }));
     return rows.filter(a => printing === 'all' || a.userId === printing);
   }, [printing, readOnly, past, work, assign, hks, pinned, itemByRoom, viewSettings]);
 
