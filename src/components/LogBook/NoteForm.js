@@ -3,6 +3,7 @@
 import React, { useMemo, useState } from 'react';
 import { Ic, DateField, TimeField } from './pickers';
 import RichEditor from './RichEditor';
+import BigEditor from './BigEditor';
 import { plainLength } from './richModel';
 import { PRIORITIES, PRIORITY, MAX_TITLE, MAX_BODY, TIME_SLOTS, isDeskStaff } from './logbookModel';
 
@@ -15,6 +16,7 @@ const plus = (hhmm, mins) => { const i = TIME_SLOTS.indexOf(hhmm); return TIME_S
 
 const NoteForm = ({ form, onChange, mode, departments, staff, error, busy, onSave, onClose }) => {
   const [q, setQ] = useState(''), [rq, setRq] = useState('');
+  const [big, setBig] = useState(false);              // Sprint 30.2: the description is open in the larger window
   const set = (patch) => onChange({ ...form, ...patch });
   const setStart = (patch) => {
     const next = { ...form, ...patch };
@@ -90,8 +92,12 @@ const NoteForm = ({ form, onChange, mode, departments, staff, error, busy, onSav
         )}
       </div>
 
-      <div className="lb-fgroup"><span className="lb-flabel">Description <i>*</i><small>{plainLength(form.doc)} / {MAX_BODY}</small></span>
-        <RichEditor value={form.doc} onChange={(doc) => set({ doc })} ariaLabel="Description" placeholder="What does the team need to know?" />
+      <div className="lb-fgroup"><span className="lb-flabel">Description <i>*</i><small>{plainLength(form.doc)} / {MAX_BODY}</small>
+        <button type="button" className="lb-enlarge" aria-label="Enlarge the description" title="Open the description in a larger window" onClick={() => setBig(true)}><Ic.Expand size={14} />Enlarge</button></span>
+        {big
+          ? <div className="lb-bigstub" role="status"><Ic.Expand size={16} /><span>Editing in the larger window…</span><button type="button" className="lb-btn lb-btn-sm" onClick={() => setBig(false)}>Bring it back</button></div>
+          : <RichEditor value={form.doc} onChange={(doc) => set({ doc })} ariaLabel="Description" placeholder="What does the team need to know?" />}
+        {big && <BigEditor doc={form.doc} onChange={(doc) => set({ doc })} title={form.title} onClose={() => setBig(false)} />}
       </div>
 
       <div className="lb-fgroup lb-sendto"><span className="lb-flabel">Send to <small>optional · front desk</small></span>

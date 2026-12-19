@@ -4,6 +4,8 @@
 //                 of the selected day with "View day notes".
 //   Day page    — the notes of one day (filter by priority, sort, previous / next day), and the note form in a panel on the right (New / Edit).
 // `apiBase` — '/admin' (managers, dev) or '/frontdesk' (front desk); same handlers, same rights for now. Data is read when a page opens and after each change — no timers.
+// Sprint 30.2 — motion: the page and its parts arrive with the same soft rise as the Home pages (staggered), and switching between the calendar, the list, a day, the next / previous month or
+// day slides in the direction you are going (`data-dir` on .lb-page: 'fwd' | 'back'; `key`s make the right part play again). All CSS; off for reduced motion and in the tests (`data-anim`).
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '../../auth';
 import { useViewOptional } from '../../shells/ViewContext';
@@ -18,6 +20,7 @@ import {
   notesOnDay, countsOf, calendarNotes, monthCounts, audienceFilter, sortNotes, whenLabel, audienceLabel, touchesRange, monthEnd,
   emptyForm, formFromNote, formToBody, formError, stampLabel,
 } from './logbookModel';
+import { animOff } from './motion';
 import './LogBook.css';
 
 const PRIO_ICON = { high: Ic.Alert, medium: Ic.Flag, general: Ic.Info };
@@ -26,7 +29,7 @@ const stampText = (d) => d.toLocaleTimeString([], { hour: 'numeric', minute: '2-
 const PrioPill = ({ p }) => { const I = PRIO_ICON[p]; return <span className={`lb-pill lb-p-${p}`}><I size={13} />{PRIORITY[p].label}</span>; };
 const Dots = ({ c }) => <span className="lb-dots" aria-hidden="true">{PRIORITIES.filter(p => c[p] > 0).map(p => <i key={p} className={`lb-dot lb-d-${p}`} />)}</span>;
 
-const NoteCard = ({ n, departments, staff, onEdit, onAction, archivedView }) => {
+const NoteCard = ({ n, i = 0, departments, staff, onEdit, onAction, archivedView }) => {
   const names = (ids) => ids.map(id => (staff.find(p => p.user_id === id) || { name: 'Staff member' }).name).join(', ');
   const items = [
     { label: 'Duplicate', icon: <Ic.Copy size={15} />, onClick: () => onAction('duplicate', n) },
@@ -35,7 +38,7 @@ const NoteCard = ({ n, departments, staff, onEdit, onAction, archivedView }) => 
     ...(n.can.delete ? [{ label: 'Delete', icon: <Ic.X size={15} />, danger: true, onClick: () => onAction('delete', n) }] : []),
   ];
   return (
-    <article className={`lb-note lb-n-${n.priority}${n.pinned ? ' pinned' : ''}${n.status === 'draft' ? ' draft' : ''}${n.unread ? ' unread' : ''}`} data-note={n.id}>
+    <article className={`lb-note lb-n-${n.priority}${n.pinned ? ' pinned' : ''}${n.status === 'draft' ? ' draft' : ''}${n.unread ? ' unread' : ''}`} data-note={n.id} style={{ '--i': Math.min(i, 8) }}>
       <div className="lb-note-main">
         <header>
           <PrioPill p={n.priority} />
@@ -95,6 +98,8 @@ const LogBook = ({ apiBase = '/admin' }) => {
   const [viewer, setViewer] = useState({ role: 'admin', id: null });   // who is looking (the server decides what they may do; this only hides what would be refused)
   const [mine, setMine] = useState([]);                      // notes sent to me that I have not opened yet (front desk)
   const [ask, setAsk] = useState(null);                      // the delete confirmation
+  const [dir, setDir] = useState('up');                      // Sprint 30.2: which way the last move went — 'fwd' (deeper / later) | 'back' | 'up' (first arrival); the CSS slides accordingly
+  const [anim] = useState(() => (animOff() ? 'off' : 'on'));
 
   const grid = useMemo(() => monthGrid(month), [month]);
   const load = useCallback(async () => {
@@ -125,10 +130,10 @@ const LogBook = ({ apiBase = '/admin' }) => {
   const goHome = () => view && view.goTo && view.goTo('home');
   const confirmDiscard = () => !(panel && panel.dirty) || window.confirm('Discard the note you are writing?');
   const closePanel = () => { if (confirmDiscard()) setPanel(null); };
-  const goDay = (ymd) => { if (!confirmDiscard()) return; setPanel(null); setSelected(ymd); if (!ymd.startsWith(month.slice(0, 7))) setMonth(monthStart(ymd)); };
-  const openDay = (ymd, p = 'all') => { setPrio(p); setShowArchived(false); setMode('day'); setSelected(ymd); setMonth(monthStart(ymd)); };
-  const backToMonth = () => { if (!confirmDiscard()) return; setPanel(null); setMode('month'); };
-  const openNew = (ymd) => { if (mode === 'day' && !confirmDiscard()) return; setMode('day'); setShowArchived(false); setSelected(ymd); setMonth(monthStart(ymd)); setPanel({ id: null, form: emptyForm(ymd), dirty: false, busy: false, error: '' }); };
+  const goDay = (ymd) => { if (!confirmDiscard()) return; setDir(ymd > selected ? 'fwd' : 'back'); setPanel(null); setSelected(ymd); if (!ymd.startsWith(month.slice(0, 7))) setMonth(monthStart(ymd)); };
+  const openDay = (ymd, p = 'all') => { setDir('fwd'); setPrio(p); setShowArchived(false); setMode('day'); setSelected(ymd); setMonth(monthStart(ymd)); };
+  const backToMonth = () => { if (!confirmDiscard()) return; setDir('back'); setPanel(null); setMode('month'); };
+  const openNew = (ymd) => { if (mode === 'day' && !confirmDiscard()) return; if (mode !== 'day') setDir('fwd'); setMode('day'); setShowArchived(false); setSelected(ymd); setMonth(monthStart(ymd)); setPanel({ id: null, form: emptyForm(ymd), dirty: false, busy: false, error: '' }); };
   const openEdit = (n) => { if (panel && panel.id !== n.id && !confirmDiscard()) return; setPanel({ id: n.id, form: formFromNote(n), dirty: false, busy: false, error: '' }); };
   const setForm = (form) => setPanel(p => ({ ...p, form, dirty: true, error: '' }));
 
@@ -183,22 +188,22 @@ const LogBook = ({ apiBase = '/admin' }) => {
       </header>
       <div className="lb-toolbar">
         <div className="lb-seg" role="tablist" aria-label="Page layout">
-          <button type="button" role="tab" aria-selected={layout === 'month'} className={layout === 'month' ? 'on' : ''} onClick={() => setLayout('month')}>Month</button>
-          <button type="button" role="tab" aria-selected={layout === 'list'} className={layout === 'list' ? 'on' : ''} onClick={() => setLayout('list')}>List</button>
+          <button type="button" role="tab" aria-selected={layout === 'month'} className={layout === 'month' ? 'on' : ''} onClick={() => { if (layout !== 'month') setDir('back'); setLayout('month'); }}>Month</button>
+          <button type="button" role="tab" aria-selected={layout === 'list'} className={layout === 'list' ? 'on' : ''} onClick={() => { if (layout !== 'list') setDir('fwd'); setLayout('list'); }}>List</button>
         </div>
         <div className="lb-monthnav">
-          <button type="button" className="lb-iconbtn lb-boxed" aria-label="Previous month" onClick={() => setMonth(addMonths(month, -1))}><Ic.ChevL size={16} sw={2.4} /></button>
+          <button type="button" className="lb-iconbtn lb-boxed" aria-label="Previous month" onClick={() => { setDir('back'); setMonth(addMonths(month, -1)); }}><Ic.ChevL size={16} sw={2.4} /></button>
           <b>{monthTitle(month)}</b>
-          <button type="button" className="lb-iconbtn lb-boxed" aria-label="Next month" onClick={() => setMonth(addMonths(month, 1))}><Ic.ChevR size={16} sw={2.4} /></button>
-          {month !== monthStart(today) && <button type="button" className="lb-btn lb-btn-sm" onClick={() => { setMonth(monthStart(today)); setSelected(today); }}>Today</button>}
+          <button type="button" className="lb-iconbtn lb-boxed" aria-label="Next month" onClick={() => { setDir('fwd'); setMonth(addMonths(month, 1)); }}><Ic.ChevR size={16} sw={2.4} /></button>
+          {month !== monthStart(today) && <button type="button" className="lb-btn lb-btn-sm" onClick={() => { setDir(monthStart(today) > month ? 'fwd' : 'back'); setMonth(monthStart(today)); setSelected(today); }}>Today</button>}
         </div>
         <DropdownSelect className="lb-aud-filter" value={aud} options={audOptions} onChange={setAud} align="right" />
       </div>
       <div className="lb-stats" aria-label={`Notes in ${monthTitle(month)}`}>
-        {[['high', 'High priority', stats.high], ['medium', 'Medium priority', stats.medium], ['general', 'General', stats.general]].map(([p, label, n]) => { const I = PRIO_ICON[p]; return (
-          <div key={p} className={`lb-stat lb-p-${p}`}><span className="lb-stat-icon"><I size={22} /></span><div><strong>{n}</strong><span>{label}</span></div></div>
+        {[['high', 'High priority', stats.high], ['medium', 'Medium priority', stats.medium], ['general', 'General', stats.general]].map(([p, label, n], k) => { const I = PRIO_ICON[p]; return (
+          <div key={p} className={`lb-stat lb-p-${p}`} style={{ '--i': k }}><span className="lb-stat-icon"><I size={22} /></span><div><strong>{n}</strong><span>{label}</span></div></div>
         ); })}
-        <div className="lb-stat lb-p-total"><span className="lb-stat-icon"><Ic.People size={22} /></span><div><strong>{stats.total}</strong><span>Total notes</span></div></div>
+        <div className="lb-stat lb-p-total" style={{ '--i': 3 }}><span className="lb-stat-icon"><Ic.People size={22} /></span><div><strong>{stats.total}</strong><span>Total notes</span></div></div>
       </div>
       {error && <p className="lb-error" role="alert">{error}</p>}
       {mine.length > 0 && (
@@ -211,13 +216,13 @@ const LogBook = ({ apiBase = '/admin' }) => {
       )}
       {layout === 'month' ? (
         <div className="lb-monthbody">
-          <div className="lb-cal" role="grid" aria-label={monthTitle(month)}>
+          <div className="lb-cal" key={month} role="grid" aria-label={monthTitle(month)}>
             {['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'].map(d => <div key={d} className="lb-wd" role="columnheader">{d}</div>)}
-            {grid.weeks.flat().map(c => {
+            {grid.weeks.flat().map((c, ci) => {
               const cn = countsOf(notesOnDay(calVisible, c.ymd));
               return (
                 <button key={c.ymd} type="button" role="gridcell" data-ymd={c.ymd} aria-selected={c.ymd === selected} aria-label={`${longDay(c.ymd)}, ${cn.total} note${cn.total === 1 ? '' : 's'}`}
-                  className={`lb-cell${c.inMonth ? '' : ' out'}${c.ymd === today ? ' today' : ''}${c.ymd === selected ? ' sel' : ''}`} onClick={() => setSelected(c.ymd)} onDoubleClick={() => openDay(c.ymd)}>
+                  style={{ '--r': Math.floor(ci / 7), '--c': ci % 7 }} className={`lb-cell${c.inMonth ? '' : ' out'}${c.ymd === today ? ' today' : ''}${c.ymd === selected ? ' sel' : ''}`} onClick={() => setSelected(c.ymd)} onDoubleClick={() => openDay(c.ymd)}>
                   <b>{c.day}</b>
                   {cn.total > 0 && <span className="lb-cell-n"><Dots c={cn} /><em>{cn.total}</em></span>}
                 </button>
@@ -261,7 +266,7 @@ const LogBook = ({ apiBase = '/admin' }) => {
       </header>
       <div className={`lb-daybody${panel ? ' with-panel' : ''}`}>
         <section className="lb-daymain" aria-label={`Notes for ${longDay(selected)}`}>
-          <h2 className="lb-daytitle">{longDay(selected)}{selected === today && <span className="lb-today-tag">Today</span>}</h2>
+          <h2 className="lb-daytitle" key={selected}>{longDay(selected)}{selected === today && <span className="lb-today-tag">Today</span>}</h2>
           <div className="lb-filterrow">
             <div className="lb-chips" role="group" aria-label="Filter by priority">
               <button type="button" aria-pressed={prio === 'all'} className={`lb-chip${prio === 'all' ? ' on' : ''}`} onClick={() => setPrio('all')}>All ({dc.total})</button>
@@ -271,11 +276,11 @@ const LogBook = ({ apiBase = '/admin' }) => {
             <DropdownSelect className="lb-sort" label="Sort" value={sort} options={SORTS} onChange={setSort} align="right" />
           </div>
           {error && <p className="lb-error" role="alert">{error}</p>}
-          <div className="lb-list">
+          <div className="lb-list" key={`${selected}|${prio}|${showArchived}|${sort}`}>
             {shown.length === 0 && (
               <div className="lb-empty"><Ic.Calendar size={26} /><p>{showArchived ? 'Nothing archived for this day.' : dc.total === 0 ? 'No notes for this day yet.' : 'No notes match this filter.'}</p>{!showArchived && <button type="button" className="lb-btn lb-btn-primary" onClick={() => openNew(selected)}><Ic.Plus size={16} />New note</button>}</div>
             )}
-            {shown.map(n => <NoteCard key={n.id} n={n} departments={meta.departments} staff={meta.staff} onEdit={openEdit} onAction={act} archivedView={showArchived} />)}
+            {shown.map((n, i) => <NoteCard key={n.id} n={n} i={i} departments={meta.departments} staff={meta.staff} onEdit={openEdit} onAction={act} archivedView={showArchived} />)}
           </div>
         </section>
         {panel && <NoteForm form={panel.form} onChange={setForm} mode={panel.id ? 'edit' : 'new'} departments={meta.departments} staff={meta.staff} error={panel.error} busy={panel.busy} onSave={save} onClose={closePanel} />}
@@ -283,7 +288,7 @@ const LogBook = ({ apiBase = '/admin' }) => {
     </>
   );
 
-  return <div className="lb-page">{mode === 'month' ? monthPage : dayPage}{ask && <ConfirmModal {...ask} onClose={() => setAsk(null)} />}</div>;
+  return <div className="lb-page" data-dir={dir} data-anim={anim}><div className="lb-view" key={mode}>{mode === 'month' ? monthPage : dayPage}</div>{ask && <ConfirmModal {...ask} onClose={() => setAsk(null)} />}</div>;
 };
 
 /** the month page's List layout: every note that touches the month, searchable and filterable by priority */

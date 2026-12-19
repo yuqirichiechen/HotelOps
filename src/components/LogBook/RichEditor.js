@@ -28,7 +28,7 @@ const Tool = ({ label, on, onClick, children, btnRef }) => (
   <button type="button" ref={btnRef} className={`lb-tool${on ? ' on' : ''}`} aria-label={label} title={label} aria-pressed={on === undefined ? undefined : !!on} onMouseDown={(e) => e.preventDefault()} onClick={onClick}>{children}</button>
 );
 
-const RichEditor = ({ value, onChange, ariaLabel = 'Description', placeholder = '' }) => {
+const RichEditor = ({ value, onChange, ariaLabel = 'Description', placeholder = '', autoFocus = false }) => {
   const box = useRef(null), emitted = useRef(null), colorBtn = useRef(null), hiBtn = useRef(null);
   const [pal, setPal] = useState(null);            // 'color' | 'hilite' | null
   const [state, setState] = useState({});
@@ -44,6 +44,12 @@ const RichEditor = ({ value, onChange, ariaLabel = 'Description', placeholder = 
     if (typeof document.execCommand === 'function') { try { document.execCommand('styleWithCSS', false, true); document.execCommand(cmd, false, arg); } catch { /* an old browser */ } }
     sync();
   };
+  // Sprint 30.2: the enlarged window opens with the cursor at the end of the text, ready to type
+  useEffect(() => {
+    if (!autoFocus || !box.current) return;
+    const el = box.current; el.focus();
+    try { const r = document.createRange(); r.selectNodeContents(el); r.collapse(false); const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r); } catch { /* no selection API */ }
+  }, [autoFocus]);
   useEffect(() => { document.addEventListener('selectionchange', refresh); return () => document.removeEventListener('selectionchange', refresh); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
   const paste = (e) => {          // plain text only: no foreign HTML ever gets in
     const text = e.clipboardData && e.clipboardData.getData('text/plain');

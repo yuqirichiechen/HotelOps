@@ -26,6 +26,9 @@ export const Ic = {
   Copy: (p) => <Svg {...p}><rect x="8.5" y="8.5" width="12" height="12" rx="2" /><path d="M15.5 8.5V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7.5a2 2 0 0 0 2 2h2.5" /></Svg>,
   Restore: (p) => <Svg {...p}><path d="M4 12a8 8 0 1 0 2.6-5.9L4 8.5" /><path d="M4 4v4.5h4.5" /></Svg>,
   Search: (p) => <Svg {...p}><circle cx="11" cy="11" r="6.5" /><path d="M16 16l4.5 4.5" /></Svg>,
+  // Sprint 30.2 — enlarge / shrink: four corner arrows pointing out / in
+  Expand: (p) => <Svg {...p}><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7" /></Svg>,
+  Shrink: (p) => <Svg {...p}><path d="M20 10h-6V4M4 14h6v6M14 10l7-7M10 14l-7 7" /></Svg>,
 };
 
 /** a panel under (or, near the bottom of the window, above) the element it belongs to */
